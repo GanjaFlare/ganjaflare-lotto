@@ -50,6 +50,14 @@ app.post('/', async (req, res) => {
     try {
         const history = await db.collection('plays').findOne({ email: email });
         if (history && new Date(history.lastPlayed) >= lastReset) {
+            console.log("[ALREADY PLAYED]", JSON.stringify({
+                email: email,
+                lastPlayed: history.lastPlayed,
+                lastPlayedType: typeof history.lastPlayed,
+                lastPlayedISO: new Date(history.lastPlayed).toISOString(),
+                lastResetISO: lastReset.toISOString(),
+                nowISO: now.toISOString()
+            }));
             return res.status(403).json({ error: "You've already played today!" });
         }
 

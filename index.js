@@ -86,7 +86,7 @@ app.post('/', async (req, res) => {
         sub: user.sub,
         email: user.email,
         wallet: ethers.utils.getAddress(walletAddress),
-        ip: req.ip,
+        ip: req.headers['cf-connecting-ip'] || req.ip,
         tier, amount,
         status: amount > 0 ? "pending" : "done",
         txHash: null,

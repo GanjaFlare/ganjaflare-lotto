@@ -315,6 +315,7 @@
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
     let userLoggedInEmail = "";
+    let userIdToken = "";
     let lastLottoTier = "";
     let lastLottoAmount = 0;
     let shareUrlForThisResult = "https://ganjaflare-lotto.vercel.app"; 
@@ -327,6 +328,7 @@
     }
 
     function handleCredentialResponse(response) {
+        userIdToken = response.credential;
         const payload = parseJwt(response.credential);
         userLoggedInEmail = payload.email;
         document.getElementById('userEmail').innerText = userLoggedInEmail;
@@ -344,7 +346,7 @@
             const response = await fetch('https://ganjaflare-lotto-backend.onrender.com', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ walletAddress: address, email: userLoggedInEmail })
+                body: JSON.stringify({ walletAddress: address, idToken: userIdToken })
             });
 
             const result = await response.json();

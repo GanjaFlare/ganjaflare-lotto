@@ -70,6 +70,27 @@ async function isBlocked(ip, user, address) {
     return !!seen;
 }
 
+// 管理者だけが見るDiscordチャンネルへの通知
+const ALERT_WEBHOOK = process.env.DISCORD_ALERT_WEBHOOK;
+const alerted = new Set(); // 同じ相手の連打は1日1回だけ通知
+
+function sendAlert(title, ip, user, address, extra = "") {
+    if (!ALERT_WEBHOOK) return;
+    const key = [title, user.sub, address, new Date().toISOString().slice(0, 10)].join("|");
+    if (alerted.has(key)) return;
+    alerted.add(key);
+    fetch(ALERT_WEBHOOK, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+            content: `${title}\nIP: ${ip}\nウォレット: ${address}\nメール: ${user.email}${extra}`,
+            allowed_mentions: { parse: [] }
+        })
+    })
+        .then(r => { if (!r.ok) console.error("Alert failed:", r.status); })
+        .catch(e => console.error("Alert failed:", e.message));
+}
+
 app.post('/', async (req, res) => {
     const { walletAddress, idToken } = req.body || {};
     if (typeof walletAddress !== 'string' || !ethers.utils.isAddress(walletAddress)) {
@@ -91,6 +112,7 @@ app.post('/', async (req, res) => {
     try {
         if (await isBlocked(ip, user, walletAddress)) {
             console.log("[BLOCKED]", ip, user.email, walletAddress);
+            sendAlert("🚫 ブラックリストがロトを引きました", ip, user, walletAddress);
             return res.status(403).json({ error: "This account is not eligible to play." });
         }
     } catch (error) {
@@ -136,6 +158,7 @@ app.post('/', async (req, res) => {
                 await db.collection('claims').updateOne({ _id: insertedId }, { $set: { status: "done", txHash: tx.hash } });
             } catch (e) {
                 await db.collection('claims').updateOne({ _id: insertedId }, { $set: { status: "failed" } });
+                sendAlert("⚠️ 送金に失敗しました", ip, user, claim.wallet, `\n当選: ${tier} (${amount} GANJA)`);
                 throw e;
             }
         }

@@ -70,6 +70,15 @@ async function isBlocked(ip, user, address) {
     return !!seen;
 }
 
+// 新品ウォレット(FLRゼロ・送信ゼロ)かどうか。使い捨てウォレット対策
+async function isFreshWallet(address) {
+    const [balance, nonce] = await Promise.all([
+        provider.getBalance(address),
+        provider.getTransactionCount(address)
+    ]);
+    return balance.isZero() && nonce === 0;
+}
+
 // 管理者だけが見るDiscordチャンネルへの通知
 const ALERT_WEBHOOK = process.env.DISCORD_ALERT_WEBHOOK;
 const alerted = new Set(); // 同じ相手の連打は1日1回だけ通知
@@ -118,6 +127,17 @@ app.post('/', async (req, res) => {
     } catch (error) {
         console.error("Block check error:", error);
         return res.status(500).json({ error: "Server error" });
+    }
+
+    // 新品ウォレットは対象外。弾いても「本日分」は使わないので、FLRを入れれば同じ日に遊べる
+    try {
+        if (await isFreshWallet(walletAddress)) {
+            console.log("[FRESH WALLET]", ip, user.email, walletAddress);
+            return res.status(403).json({ error: "This wallet is brand new (no FLR and no transactions). To prevent abuse, please add a small amount of FLR to it and try again." });
+        }
+    } catch (error) {
+        console.error("Wallet check error:", error);
+        return res.status(500).json({ error: "Server error. Please try again." });
     }
 
     const now = new Date();

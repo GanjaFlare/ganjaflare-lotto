@@ -49,6 +49,27 @@ function sendReward(to, amount) {
     return p;
 }
 
+// ブロック一覧はRenderのEnvironmentで設定する(カンマ区切り)
+const list = (name) => (process.env[name] || "").split(",").map(v => v.trim().toLowerCase()).filter(Boolean);
+const BLOCKED_IPS = list("BLOCKED_IPS");         // 前方一致
+const BLOCKED_EMAILS = list("BLOCKED_EMAILS");
+const BLOCKED_WALLETS = list("BLOCKED_WALLETS");
+
+async function isBlocked(ip, user, address) {
+    if (BLOCKED_EMAILS.includes(user.email.toLowerCase())) return true;
+    if (BLOCKED_WALLETS.includes(address.toLowerCase())) return true;
+    if (!BLOCKED_IPS.length) return false;
+    if (BLOCKED_IPS.some(p => ip.startsWith(p))) return true;
+    // 過去にブロック対象のIPから使われたアカウント・ウォレットは、回線を変えても止める
+    const seen = await db.collection('claims').findOne({
+        $and: [
+            { $or: [{ sub: user.sub }, { wallet: ethers.utils.getAddress(address) }] },
+            { $or: BLOCKED_IPS.map(p => ({ ip: { $regex: "^" + p.replace(/\./g, "\\.") } })) }
+        ]
+    });
+    return !!seen;
+}
+
 app.post('/', async (req, res) => {
     const { walletAddress, idToken } = req.body || {};
     if (typeof walletAddress !== 'string' || !ethers.utils.isAddress(walletAddress)) {
@@ -65,6 +86,17 @@ app.post('/', async (req, res) => {
         return res.status(401).json({ error: "Please reload and sign in again" });
     }
     if (!user.email_verified) return res.status(401).json({ error: "Email is not verified" });
+
+    const ip = req.headers['cf-connecting-ip'] || req.ip;
+    try {
+        if (await isBlocked(ip, user, walletAddress)) {
+            console.log("[BLOCKED]", ip, user.email, walletAddress);
+            return res.status(403).json({ error: "This account is not eligible to play." });
+        }
+    } catch (error) {
+        console.error("Block check error:", error);
+        return res.status(500).json({ error: "Server error" });
+    }
 
     const now = new Date();
     const lastReset = new Date(now);
@@ -86,7 +118,7 @@ app.post('/', async (req, res) => {
         sub: user.sub,
         email: user.email,
         wallet: ethers.utils.getAddress(walletAddress),
-        ip: req.headers['cf-connecting-ip'] || req.ip,
+        ip,
         tier, amount,
         status: amount > 0 ? "pending" : "done",
         txHash: null,
